@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TCVM 三维生态坐标系</title>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #f5f5f5;
+      overflow: hidden;
+      font-family: 'PingFang SC', 'Microsoft YaHei', 'Roboto', sans-serif;
+    }
+
+    canvas { display: block; cursor: grab; }
+    canvas.grabbing { cursor: grabbing; }
+    canvas.pointer  { cursor: pointer; }
+
+    /* ── 主点名称标签 ────────────────────────────────────── */
+    .point-label {
+      font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      font-size: 11px;
+      color: #333;
+      pointer-events: none;
+      white-space: nowrap;
+      user-select: none;
+      transition: color .15s, font-size .15s, font-weight .15s;
+    }
+
+    /* ── 子点关键字标签 ──────────────────────────────────── */
+    .sub-label {
+      font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      font-size: 10px;
+      color: #555;
+      pointer-events: none;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    /* ── 关系线标签 ─────────────────────────────────────── */
+    .rel-label {
+      font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      font-size: 10px;
+      font-weight: 600;
+      pointer-events: none;
+      white-space: nowrap;
+      user-select: none;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: rgba(255,255,255,0.82);
+    }
+    .rel-label.coop { color: #3a7d2c; }
+    .rel-label.conf { color: #c0392b; }
+
+
+    #toolbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 48px;
+      background: #ffffff;
+      border-bottom: 1px solid #e0e0e0;
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 16px;
+      z-index: 100;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    }
+    #toolbar h1 {
+      font-size: 14px;
+      font-weight: 600;
+      color: #333;
+      letter-spacing: .02em;
+    }
+    #toolbar .sep { flex: 1; }
+    #toolbar .hint {
+      font-size: 12px;
+      color: #aaa;
+    }
+
+    /* ── 右侧详情面板 ────────────────────────────────────── */
+    #detail-panel {
+      position: fixed;
+      top: 56px; right: 16px;
+      width: 280px;
+      background: #ffffff;
+      border: 1px solid #e0e0e0;
+      border-radius: 6px;
+      padding: 14px 16px 16px;
+      font-size: 12px;
+      color: #444;
+      line-height: 1.65;
+      box-shadow: 0 2px 8px rgba(0,0,0,.08);
+      display: none;
+      z-index: 100;
+      max-height: calc(100vh - 80px);
+      overflow-y: auto;
+    }
+    #detail-panel h3 {
+      font-size: 13px;
+      font-weight: 600;
+      color: #222;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 6px;
+      padding-right: 20px;
+    }
+
+    .detail-cat-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #fff;
+      margin-bottom: 10px;
+    }
+
+    .detail-coords {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .detail-coord-item {
+      flex: 1;
+      background: #f7f7f7;
+      border-radius: 4px;
+      padding: 5px 6px;
+      text-align: center;
+    }
+    .detail-coord-item .axis-label {
+      font-size: 10px;
+      color: #999;
+      display: block;
+    }
+    .detail-coord-item .axis-val {
+      font-size: 13px;
+      font-weight: 600;
+      color: #333;
+    }
+
+    .cause-result-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .cr-box {
+      background: #f7f7f7;
+      border-radius: 4px;
+      padding: 6px 8px;
+    }
+    .cr-box .cr-label {
+      font-size: 10px;
+      font-weight: 600;
+      color: #aaa;
+      margin-bottom: 2px;
+    }
+    .cr-box .cr-text {
+      font-size: 11px;
+      color: #555;
+      line-height: 1.5;
+    }
+
+    #detail-close {
+      position: absolute;
+      top: 10px; right: 12px;
+      cursor: pointer;
+      color: #bbb;
+      font-size: 18px;
+      line-height: 1;
+      user-select: none;
+    }
+    #detail-close:hover { color: #555; }
+
+    /* ── 左下图例 ─────────────────────────────────────────── */
+    #legend {
+      position: fixed;
+      bottom: 20px; left: 20px;
+      background: rgba(255,255,255,.9);
+      border: 1px solid #e0e0e0;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: #555;
+      line-height: 2;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+    .legend-section-title {
+      font-size: 10px;
+      font-weight: 600;
+      color: #aaa;
+      letter-spacing: .05em;
+      margin-bottom: 2px;
+    }
+    .legend-item { display: flex; align-items: center; gap: 8px; }
+    .legend-swatch {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .legend-divider {
+      height: 1px; background: #eee;
+      margin: 6px 0;
+    }
+    .legend-axis-item { display: flex; align-items: center; gap: 8px; }
+    .legend-axis-line {
+      width: 14px; height: 2px; border-radius: 1px; flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 顶部工具栏 -->
+  <div id="toolbar">
+    <h1>TCVM 三维生态坐标系</h1>
+    <span class="sep"></span>
+    <span class="hint">左键旋转 &nbsp;·&nbsp; 右键平移 &nbsp;·&nbsp; 滚轮缩放 &nbsp;·&nbsp; 点击数据点查看详情</span>
+  </div>
+
+  <!-- 右侧详情面板 -->
+  <div id="detail-panel">
+    <span id="detail-close" title="关闭">×</span>
+    <h3 id="detail-name">—</h3>
+    <div id="detail-cat-badge" class="detail-cat-badge"></div>
+
+    <div class="detail-coords">
+      <div class="detail-coord-item">
+        <span class="axis-label">产业业态 X</span>
+        <span class="axis-val" id="d-x">—</span>
+      </div>
+      <div class="detail-coord-item">
+        <span class="axis-label">文化形态 Y</span>
+        <span class="axis-val" id="d-y">—</span>
+      </div>
+      <div class="detail-coord-item">
+        <span class="axis-label">自然生态 Z</span>
+        <span class="axis-val" id="d-z">—</span>
+      </div>
+    </div>
+
+    <div class="cause-result-grid">
+      <div class="cr-box">
+        <div class="cr-label">直接原因</div>
+        <div class="cr-text" id="d-direct-cause">—</div>
+      </div>
+      <div class="cr-box">
+        <div class="cr-label">间接原因</div>
+        <div class="cr-text" id="d-indirect-cause">—</div>
+      </div>
+      <div class="cr-box">
+        <div class="cr-label">直接结果</div>
+        <div class="cr-text" id="d-direct-result">—</div>
+      </div>
+      <div class="cr-box">
+        <div class="cr-label">间接结果</div>
+        <div class="cr-text" id="d-indirect-result">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 左下图例 -->
+  <div id="legend">
+    <div class="legend-section-title">数据分类</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#5b8dd9"></div>基础设施与技术</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#e07b54"></div>社会</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#9b59b6"></div>治理</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#8db84a"></div>环境</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#e8788a"></div>经济</div>
+    <div class="legend-divider"></div>
+    <div class="legend-section-title">坐标轴</div>
+    <div class="legend-axis-item"><div class="legend-axis-line" style="background:#e05c5c"></div>X 产业业态</div>
+    <div class="legend-axis-item"><div class="legend-axis-line" style="background:#5ca85c"></div>Y 文化形态</div>
+    <div class="legend-axis-item"><div class="legend-axis-line" style="background:#3a8fbf"></div>Z 自然生态</div>
+    <div class="legend-divider"></div>
+    <div class="legend-section-title">关系线（悬停/点击触发）</div>
+    <div class="legend-axis-item"><div class="legend-axis-line" style="background:#4caf50"></div>同色系 · 合作</div>
+    <div class="legend-axis-item"><div class="legend-axis-line" style="background:#8bc34a"></div>同色系 · 对抗</div>
+    <div class="legend-axis-item"><div class="legend-axis-line" style="background:#e53935"></div>跨色系 · 合作</div>
+    <div class="legend-axis-item"><div class="legend-axis-line" style="background:#f06292"></div>跨色系 · 对抗</div>
+  </div>
+
+  <!-- importmap -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls }   from 'three/addons/controls/OrbitControls.js';
+    import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+    // ═══════════════════════════════════════════════════════
+    //  数据集
+    //  subPoints: [直接原因, 间接原因, 直接结果, 间接结果]
+    //  label: 显示在点旁边的关键词（点击后显示）
+    // ═══════════════════════════════════════════════════════
+    const DATA = [
+      // ── 基础设施与技术 ──────────────────────────────────
+      {
+        // X高：纯粹技术/产业基础设施问题；Y低：与文化无关；Z低：与自然生态无关
+        name: '缺少数据化工具支持',
+        category: '基础设施与技术',
+        x:  0.75, y: -0.50, z: -0.60,
+        directCause:   '中兽医以经验为主，难以量化建模；缺乏数字工具与技术开发支持',
+        indirectCause: '数据体系缺失，难以被技术开发接入',
+        directResult:  '中兽医难以融入现代宠物医疗系统',
+        indirectResult:'中兽医难以融入现代宠物医疗系统（产业层面持续落后）',
+        subPoints: [
+          { type: 'directCause',    label: '经验难量化',     x:  0.64, y: -0.36, z: -0.68 },
+          { type: 'indirectCause',  label: '数据体系缺失',   x:  0.54, y: -0.26, z: -0.76 },
+          { type: 'directResult',   label: '难融现代体系',   x:  0.82, y: -0.58, z: -0.50 },
+          { type: 'indirectResult', label: '产业持续落后',   x:  0.88, y: -0.62, z: -0.44 },
+        ]
+      },
+      {
+        // X中低：影响实践但非产业核心；Y低：沟通障碍非文化议题；Z高：动物生物天性所限
+        name: '宠物无法表达',
+        category: '基础设施与技术',
+        x:  0.28, y:  0.12, z:  0.80,
+        directCause:   '动物缺乏语言表达能力',
+        indirectCause: '缺少与行为体征的标准化解读体系',
+        directResult:  '诊断高度依赖兽医经验判断',
+        indirectResult:'误判风险高，使用门槛提升',
+        subPoints: [
+          { type: 'directCause',    label: '动物无法发声',   x:  0.14, y:  0.04, z:  0.88 },
+          { type: 'indirectCause',  label: '行为解读缺标准', x:  0.06, y: -0.06, z:  0.94 },
+          { type: 'directResult',   label: '依赖经验诊断',   x:  0.40, y:  0.22, z:  0.68 },
+          { type: 'indirectResult', label: '误判风险高',     x:  0.50, y:  0.34, z:  0.56 },
+        ]
+      },
+      {
+        // X高：核心技术/产业问题；Y略负：主动侵蚀中医文化土壤；Z低：与生态无关
+        name: 'AI宠物工具多为西医逻辑',
+        category: '基础设施与技术',
+        x:  0.85, y: -0.28, z: -0.52,
+        directCause:   '现有AI训练数据以西医体系为主',
+        indirectCause: 'AI认知缺乏对中兽医结构化与数据整理',
+        directResult:  '中兽医无法被有效纳入算法系统',
+        indirectResult:'技术发展进一步强化西医主导地位',
+        subPoints: [
+          { type: 'directCause',    label: 'AI数据西医主导', x:  0.92, y: -0.40, z: -0.62 },
+          { type: 'indirectCause',  label: '中兽医数据缺失', x:  0.76, y: -0.46, z: -0.66 },
+          { type: 'directResult',   label: '无法纳入算法',   x:  0.88, y: -0.16, z: -0.42 },
+          { type: 'indirectResult', label: '西医主导强化',   x:  0.82, y: -0.10, z: -0.34 },
+        ]
+      },
+      {
+        // X中：产业需要人才；Y高：教育是文化传承核心载体；Z低：与生态无关
+        name: '缺乏教育体系与人才培养',
+        category: '基础设施与技术',
+        x:  0.52, y:  0.85, z: -0.12,
+        directCause:   '中兽医相关教育资源与课程体系稀缺',
+        indirectCause: '行业发展缓慢，缺乏系统性投入',
+        directResult:  '专业人才数量不足',
+        indirectResult:'知识传承断层，整体水平难以提升',
+        subPoints: [
+          { type: 'directCause',    label: '教育资源稀缺',   x:  0.44, y:  0.90, z: -0.20 },
+          { type: 'indirectCause',  label: '系统投入不足',   x:  0.60, y:  0.72, z: -0.06 },
+          { type: 'directResult',   label: '人才数量不足',   x:  0.40, y:  0.92, z: -0.02 },
+          { type: 'indirectResult', label: '知识传承断层',   x:  0.28, y:  0.96, z:  0.08 },
+        ]
+      },
+      // ── 社会 ────────────────────────────────────────────
+      {
+        // X低：非产业结构问题；Y高：社会信任是文化秩序核心；Z低：与生态无关
+        name: '有骗子 / 信任危机',
+        category: '社会',
+        x:  0.18, y:  0.82, z: -0.38,
+        directCause:   '中兽医缺乏标准与监管，信息真假难辨',
+        indirectCause: '大众对中兽医认知不足、判断能力弱',
+        directResult:  '用户受骗，降低信任',
+        indirectResult:'劣币驱逐良币，正规中兽医被边缘化',
+        subPoints: [
+          { type: 'directCause',    label: '缺标准难辨真假', x:  0.36, y:  0.66, z: -0.48 },
+          { type: 'indirectCause',  label: '大众认知薄弱',   x:  0.04, y:  0.90, z: -0.26 },
+          { type: 'directResult',   label: '用户受骗失信',   x:  0.12, y:  0.76, z: -0.48 },
+          { type: 'indirectResult', label: '正规从业边缘化', x:  0.26, y:  0.86, z: -0.58 },
+        ]
+      },
+      {
+        // X低中：传播渠道有媒体产业属性；Y高：信息传播是文化扩散的载体；Z低：与生态无关
+        name: '信息传播渠道弱',
+        category: '社会',
+        x:  0.32, y:  0.86, z: -0.20,
+        directCause:   '缺乏权威、统一的传播平台',
+        indirectCause: '中兽医内容难以标准化表达与传播',
+        directResult:  '用户获取信息困难且碎片化',
+        indirectResult:'认知停留在模糊层面，使用率持续偏低',
+        subPoints: [
+          { type: 'directCause',    label: '无权威平台',     x:  0.44, y:  0.76, z: -0.30 },
+          { type: 'indirectCause',  label: '内容难标准化',   x:  0.54, y:  0.68, z: -0.38 },
+          { type: 'directResult',   label: '信息碎片化',     x:  0.22, y:  0.92, z: -0.10 },
+          { type: 'indirectResult', label: '使用率持续低',   x:  0.12, y:  0.96, z:  0.00 },
+        ]
+      },
+      {
+        // X极低：几乎纯粹社会认知问题；Y极高：认知与信心是文化感召力的直接体现；Z近零
+        name: '认知模糊、信心不足',
+        category: '社会',
+        x:  0.05, y:  0.92, z:  0.02,
+        directCause:   '中兽医表达抽象且传播分散，信息难以被清晰理解与系统整合',
+        indirectCause: '中医学语体系与当代信息传播方式之间存在结构性错位',
+        directResult:  '用户认知割裂，对内容理解不完整且难以形成判断',
+        indirectResult:'信任难以建立，中兽医逐渐被边缘化并陷入低效传播循环',
+        subPoints: [
+          { type: 'directCause',    label: '表达抽象难整合', x:  0.16, y:  0.86, z: -0.06 },
+          { type: 'indirectCause',  label: '语体与传播错位', x:  0.24, y:  0.80, z: -0.14 },
+          { type: 'directResult',   label: '认知割裂难判断', x: -0.02, y:  0.96, z:  0.12 },
+          { type: 'indirectResult', label: '陷入低效循环',   x: -0.08, y:  0.84, z: -0.10 },
+        ]
+      },
+      // ── 治理 ────────────────────────────────────────────
+      {
+        // X高：行业标准化是产业体系建设；Y中低：有传统vs现代之争但非纯文化；Z近零
+        name: '缺乏统一诊疗标准',
+        category: '治理',
+        x:  0.82, y:  0.28, z:  0.04,
+        directCause:   '中兽医依赖经验辩证但缺乏证据且成本高，难以量化',
+        indirectCause: '科研与制度资源长期偏向西医体系，标准化推进动力不足',
+        directResult:  '诊疗结果不稳定，难以被规范管理与广泛采信',
+        indirectResult:'行业信任度低，规模化发展受限',
+        subPoints: [
+          { type: 'directCause',    label: '经验辩证难量化', x:  0.70, y:  0.16, z:  0.18 },
+          { type: 'indirectCause',  label: '资源偏向西医',   x:  0.74, y:  0.46, z: -0.04 },
+          { type: 'directResult',   label: '诊疗结果不稳',   x:  0.90, y:  0.22, z: -0.04 },
+          { type: 'indirectResult', label: '规模化受限',     x:  0.86, y:  0.10, z: -0.12 },
+        ]
+      },
+      {
+        // X中高：行业地位/市场结构；Y中高：文化认可与身份认同；Z低中：有天然医学渊源
+        name: '中兽医体系边缘化',
+        category: '治理',
+        x:  0.62, y:  0.62, z:  0.22,
+        directCause:   '主流宠物医疗体系由西医主导，中兽医处于附加入口',
+        indirectCause: '现代医学评价体系与中兽医逻辑不兼容，难以被纳入主流框架',
+        directResult:  '应用场景受限，市场存在感弱',
+        indirectResult:'人才与资源持续流失，进一步加剧边缘化',
+        subPoints: [
+          { type: 'directCause',    label: '西医主导附加入口', x:  0.70, y:  0.52, z:  0.12 },
+          { type: 'indirectCause',  label: '评价体系不兼容',   x:  0.76, y:  0.44, z:  0.06 },
+          { type: 'directResult',   label: '应用场景受限',     x:  0.56, y:  0.56, z:  0.14 },
+          { type: 'indirectResult', label: '人才资源流失',     x:  0.48, y:  0.76, z:  0.38 },
+        ]
+      },
+      // ── 环境 ────────────────────────────────────────────
+      {
+        // X中：供应链有产业属性；Y低：非文化议题；Z极高：药材直接来源于自然生态
+        name: '药材供给不足',
+        category: '环境',
+        x:  0.38, y:  0.14, z:  0.92,
+        directCause:   '中药材种植分散且成本高，难以支持持续规模化使用；产品品质不稳',
+        indirectCause: '上游种植缺乏规范，导致市场信任难以建立；缺乏成熟使用产品开发',
+        directResult:  '药材供应不稳定',
+        indirectResult:'行业长期陷入供给不足→应用受限→需求难扩张的循环',
+        subPoints: [
+          { type: 'directCause',    label: '种植分散品质不稳', x:  0.28, y:  0.04, z:  0.96 },
+          { type: 'indirectCause',  label: '缺规范缺产品开发', x:  0.18, y: -0.06, z:  1.00 },
+          { type: 'directResult',   label: '供应不稳',         x:  0.46, y:  0.10, z:  0.84 },
+          { type: 'indirectResult', label: '供给受限循环',     x:  0.54, y:  0.28, z:  0.74 },
+        ]
+      },
+      // ── 经济 ────────────────────────────────────────────
+      {
+        // X极高：纯经济/商业可持续性问题；Y略负：与文化传播无关；Z低：与生态无关
+        name: '难以维系、营收困难',
+        category: '经济',
+        x:  0.90, y: -0.32, z: -0.44,
+        directCause:   '以"个案辩证+临时配方"为主，无法沉淀为标准化产品与可服务包',
+        indirectCause: '疗效评价缺乏数据与对照单，导致市场信任难以建立；软需求无法激活深需',
+        directResult:  '单次诊疗客单低，复购弱',
+        indirectResult:'长期停留在低频刚需消费场景，整体发展受限',
+        subPoints: [
+          { type: 'directCause',    label: '无法产品化',     x:  0.82, y: -0.16, z: -0.54 },
+          { type: 'indirectCause',  label: '疗效难评价',     x:  0.72, y: -0.42, z: -0.62 },
+          { type: 'directResult',   label: '客单低复购弱',   x:  0.96, y: -0.44, z: -0.30 },
+          { type: 'indirectResult', label: '停留低频消费',   x:  0.90, y: -0.54, z: -0.20 },
+        ]
+      },
+      {
+        // X高：商业模式是产业形态核心；Y低：产品化无文化属性；Z低：与生态无关
+        name: '商业模式单一，缺乏产品化',
+        category: '经济',
+        x:  0.85, y:  0.06, z: -0.32,
+        directCause:   '依赖个体经验且缺乏标准化，知识形态难以转化为可复制产品形态',
+        indirectCause: '知识体系难被数据化与现代化转译，叠加产业认知有限，限制了产品化发展',
+        directResult:  '行业收入主要依赖诊疗服务，难以规模化扩张',
+        indirectResult:'行业长期边缘化，难以在高频消费场景建立品牌，制约整体商业价值释放',
+        subPoints: [
+          { type: 'directCause',    label: '知识难转化产品', x:  0.76, y: -0.04, z: -0.42 },
+          { type: 'indirectCause',  label: '数字化转译受阻', x:  0.66, y: -0.16, z: -0.52 },
+          { type: 'directResult',   label: '依赖诊疗难扩张', x:  0.90, y:  0.06, z: -0.20 },
+          { type: 'indirectResult', label: '品牌建立受限',   x:  0.94, y:  0.22, z: -0.08 },
+        ]
+      },
+    ];
+
+    // ═══════════════════════════════════════════════════════
+    //  常量 & 颜色
+    // ═══════════════════════════════════════════════════════
+    const BG_COLOR     = 0xf5f5f5;
+    const AXIS_COLOR_X = 0xe05c5c;
+    const AXIS_COLOR_Y = 0x5ca85c;
+    const AXIS_COLOR_Z = 0x3a8fbf;
+    const GRID_COLOR_1 = 0xdddddd;
+    const GRID_COLOR_2 = 0xe8e8e8;
+    const BOX_COLOR    = 0xd0d0d0;
+    const ORIGIN_COLOR = 0x888888;
+    const LABEL_DARK   = '#333333';
+    const LABEL_TICK   = '#999999';
+
+    const AXIS_HALF     = 1.0;
+    const ARROW_OVER    = 0.12;
+    const TICK_VALS     = [-1, -0.5, 0, 0.5, 1];
+    const TICK_HALF_LEN = 0.03;
+
+    const CAT_HEX = {
+      '基础设施与技术': 0x5b8dd9,
+      '社会':           0xe07b54,
+      '治理':           0x9b59b6,
+      '环境':           0x8db84a,
+      '经济':           0xe8788a,
+    };
+    const CAT_CSS = {
+      '基础设施与技术': '#5b8dd9',
+      '社会':           '#e07b54',
+      '治理':           '#9b59b6',
+      '环境':           '#8db84a',
+      '经济':           '#e8788a',
+    };
+    const DEFAULT_HEX = 0x888888;
+
+    // 子点类型配置
+    const SUB_CONFIGS = [
+      { type: 'directCause',    radiusMult: 0.70, desat: 0.00, indirect: false },
+      { type: 'indirectCause',  radiusMult: 0.55, desat: 0.40, indirect: true  },
+      { type: 'directResult',   radiusMult: 0.70, desat: 0.00, indirect: false },
+      { type: 'indirectResult', radiusMult: 0.55, desat: 0.40, indirect: true  },
+    ];
+
+    function desaturateHex(hex, amount) {
+      const c = new THREE.Color(hex);
+      const hsl = { h: 0, s: 0, l: 0 };
+      c.getHSL(hsl);
+      c.setHSL(hsl.h, Math.max(0, hsl.s * (1 - amount)), hsl.l);
+      return c.getHex();
+    }
+
+    // ═══════════════════════════════════════════════════════
+    //  渲染器
+    // ═══════════════════════════════════════════════════════
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(BG_COLOR);
+    document.body.appendChild(renderer.domElement);
+
+    const labelRenderer = new CSS2DRenderer();
+    labelRenderer.setSize(window.innerWidth, window.innerHeight);
+    labelRenderer.domElement.style.position = 'absolute';
+    labelRenderer.domElement.style.top      = '0';
+    labelRenderer.domElement.style.left     = '0';
+    labelRenderer.domElement.style.pointerEvents = 'none';
+    document.body.appendChild(labelRenderer.domElement);
+
+    // ═══════════════════════════════════════════════════════
+    //  场景 & 相机
+    // ═══════════════════════════════════════════════════════
+    const scene  = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(
+      45, window.innerWidth / window.innerHeight, 0.01, 200
+    );
+    camera.position.set(2.9, 2.3, 2.9);
+    camera.lookAt(0.5, 0.5, 0.5);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0.5, 0.5, 0.5);
+    controls.enableDamping      = false;
+    controls.autoRotate         = false;
+    controls.screenSpacePanning = true;
+    controls.minDistance        = 0.5;
+    controls.maxDistance        = 12;
+    controls.mouseButtons       = {
+      LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN
+    };
+    controls.update();
+
+    const cvs = renderer.domElement;
+    cvs.addEventListener('mousedown', () => { cvs.classList.remove('pointer'); cvs.classList.add('grabbing'); });
+    cvs.addEventListener('mouseup',   () => { cvs.classList.remove('grabbing'); });
+
+    // ═══════════════════════════════════════════════════════
+    //  灯光
+    // ═══════════════════════════════════════════════════════
+    scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.4);
+    dirLight.position.set(3, 5, 3);
+    scene.add(dirLight);
+
+    // ═══════════════════════════════════════════════════════
+    //  工具：Canvas Sprite 标签
+    // ═══════════════════════════════════════════════════════
+    function makeSprite(text, position, { fontSize=26, color=LABEL_DARK, bold=false, w=256, h=64 } = {}) {
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+      ctx.font = `${bold ? 'bold ' : ''}${fontSize}px PingFang SC, Microsoft YaHei, sans-serif`;
+      ctx.fillStyle = color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, w/2, h/2);
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(w/512, h/512, 1);
+      sprite.position.copy(position);
+      return sprite;
+    }
+
+    // ═══════════════════════════════════════════════════════
+    //  工具：创建坐标轴
+    // ═══════════════════════════════════════════════════════
+    function makeAxis(dirVec, color, axisName) {
+      const g = new THREE.Group();
+      const dir = dirVec.clone().normalize();
+      const perp = Math.abs(dir.x) < 0.9 ? new THREE.Vector3(1,0,0) : new THREE.Vector3(0,1,0);
+      const tickDir = new THREE.Vector3().crossVectors(dir, perp).normalize();
+      const lineMat = new THREE.LineBasicMaterial({ color });
+
+      g.add(new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          dir.clone().multiplyScalar(-AXIS_HALF),
+          dir.clone().multiplyScalar( AXIS_HALF)
+        ]), lineMat
+      ));
+
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(0.016, 0.055, 16),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      cone.position.copy(dir.clone().multiplyScalar(AXIS_HALF + ARROW_OVER * 0.5));
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir);
+      g.add(cone);
+
+      TICK_VALS.forEach(v => {
+        const center = dir.clone().multiplyScalar(v);
+        g.add(new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([
+            center.clone().addScaledVector(tickDir, -TICK_HALF_LEN),
+            center.clone().addScaledVector(tickDir,  TICK_HALF_LEN)
+          ]),
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.6 })
+        ));
+        if (v !== 0) {
+          g.add(makeSprite(String(v),
+            center.clone().addScaledVector(tickDir, TICK_HALF_LEN + 0.09),
+            { fontSize: 20, color: LABEL_TICK, w: 96, h: 48 }
+          ));
+        }
+      });
+
+      g.add(makeSprite(axisName,
+        dir.clone().multiplyScalar(AXIS_HALF + ARROW_OVER + 0.13),
+        { fontSize: 24, color: '#' + color.toString(16).padStart(6,'0'), bold: true, w: 256, h: 56 }
+      ));
+
+      return g;
+    }
+
+    const axisRoot = new THREE.Group();
+    axisRoot.position.set(0.5, 0.5, 0.5);
+    scene.add(axisRoot);
+
+    axisRoot.add(makeAxis(new THREE.Vector3(1,0,0), AXIS_COLOR_X, '产业业态'));
+    axisRoot.add(makeAxis(new THREE.Vector3(0,1,0), AXIS_COLOR_Y, '文化形态'));
+    axisRoot.add(makeAxis(new THREE.Vector3(0,0,1), AXIS_COLOR_Z, '自然生态'));
+
+    axisRoot.add(new THREE.Mesh(
+      new THREE.SphereGeometry(0.016, 16, 16),
+      new THREE.MeshBasicMaterial({ color: ORIGIN_COLOR })
+    ));
+
+    const grid = new THREE.GridHelper(2, 10, GRID_COLOR_1, GRID_COLOR_2);
+    axisRoot.add(grid);
+
+    axisRoot.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2)),
+      new THREE.LineBasicMaterial({ color: BOX_COLOR, transparent: true, opacity: 0.45 })
+    ));
+
+    // ═══════════════════════════════════════════════════════
+    //  数据点 & 子点
+    // ═══════════════════════════════════════════════════════
+    const pointObjects = [];
+    const pointsGroup  = new THREE.Group();
+    pointsGroup.position.set(0.5, 0.5, 0.5);
+    scene.add(pointsGroup);
+
+    // 连接线单独分组，便于整体清除
+    const connGroup = new THREE.Group();
+    connGroup.position.set(0.5, 0.5, 0.5);
+    scene.add(connGroup);
+
+    function addPoint(data) {
+      const hexColor = CAT_HEX[data.category] ?? DEFAULT_HEX;
+
+      // ── 主点
+      const geo = new THREE.SphereGeometry(0.030, 14, 14);
+      const mat = new THREE.MeshBasicMaterial({ color: hexColor, transparent: true, opacity: 0.6 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(data.x, data.y, data.z);
+      mesh.userData = { ...data, baseColor: hexColor };
+      pointsGroup.add(mesh);
+      pointObjects.push(mesh);
+
+      // 主点名称标签
+      const div = document.createElement('div');
+      div.className   = 'point-label';
+      div.textContent = data.name;
+      const labelObj = new CSS2DObject(div);
+      labelObj.position.set(0, 0.06, 0);
+      mesh.add(labelObj);
+      mesh.userData.labelDiv = div;
+      mesh.userData.labelObj = labelObj;   // 存 CSS2DObject 引用，用于 visible 切换
+
+      // ── 子点（默认：空心线框球，始终可见，无文字）
+      const subMeshes = [];
+      if (data.subPoints && data.subPoints.length === 4) {
+        data.subPoints.forEach((sp, i) => {
+          const cfg = SUB_CONFIGS[i];
+          const subHex = cfg.desat > 0 ? desaturateHex(hexColor, cfg.desat) : hexColor;
+          const r = 0.030 * cfg.radiusMult;
+
+          // 间接子点：从主点方向再推远 35%
+          const parentPos = new THREE.Vector3(data.x, data.y, data.z);
+          let subPos = new THREE.Vector3(sp.x, sp.y, sp.z);
+          if (cfg.indirect) {
+            const dir = subPos.clone().sub(parentPos);
+            subPos = parentPos.clone().add(dir.multiplyScalar(1.35));
+          }
+
+          // 空心线框球
+          const subGeo = new THREE.SphereGeometry(r, 9, 9);
+          const subMat = new THREE.MeshBasicMaterial({
+            color: subHex,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.55,
+          });
+          const subMesh = new THREE.Mesh(subGeo, subMat);
+          subMesh.position.copy(subPos);
+          subMesh.userData = {
+            type: cfg.type,
+            isSubPoint: true,
+            parentName: data.name,
+            subHex,
+            baseR: r,
+          };
+          pointsGroup.add(subMesh);
+
+          // 关键字标签（默认隐藏）
+          const subDiv = document.createElement('div');
+          subDiv.className = 'sub-label';
+          subDiv.textContent = sp.label;
+          subDiv.style.display = 'none';
+          const subLabelObj = new CSS2DObject(subDiv);
+          subLabelObj.position.set(0, r + 0.045, 0);
+          subMesh.add(subLabelObj);
+          subMesh.userData.labelDiv = subDiv;
+
+          subMeshes.push(subMesh);
+        });
+      }
+      mesh.userData.subMeshes = subMeshes;
+
+      return mesh;
+    }
+
+    DATA.forEach(d => addPoint(d));
+
+    // ═══════════════════════════════════════════════════════
+    //  关系网络定义
+    //  type: 'intra' 同色系  |  'inter' 跨色系
+    //  rel:  'coop' 合作     |  'conf'  对抗
+    // ═══════════════════════════════════════════════════════
+    const RELATIONS = [
+      // ── 同色系：基础设施与技术（内部相互强化）────────────
+      { a: '缺少数据化工具支持',     b: 'AI宠物工具多为西医逻辑',   type: 'intra', rel: 'conf', label: '相互强化西医偏向' },
+      { a: '缺少数据化工具支持',     b: '缺乏教育体系与人才培养',   type: 'intra', rel: 'conf', label: '工具缺失加剧人才断层' },
+      { a: '宠物无法表达',           b: '缺少数据化工具支持',        type: 'intra', rel: 'conf', label: '诊断困难制约工具开发' },
+      { a: '宠物无法表达',           b: 'AI宠物工具多为西医逻辑',   type: 'intra', rel: 'coop', label: '同为技术落后根因' },
+
+      // ── 同色系：社会（信任与传播互相拖累）───────────────
+      { a: '有骗子 / 信任危机',       b: '认知模糊、信心不足',       type: 'intra', rel: 'conf', label: '骗子加剧认知混乱' },
+      { a: '信息传播渠道弱',          b: '认知模糊、信心不足',       type: 'intra', rel: 'conf', label: '渠道弱导致认知碎片化' },
+      { a: '有骗子 / 信任危机',       b: '信息传播渠道弱',           type: 'intra', rel: 'conf', label: '劣质信息占据弱渠道' },
+
+      // ── 同色系：治理（标准缺失与边缘化互强）────────────
+      { a: '缺乏统一诊疗标准',        b: '中兽医体系边缘化',         type: 'intra', rel: 'conf', label: '无标准加速边缘化' },
+
+      // ── 同色系：经济（两大经济问题相互叠加）────────────
+      { a: '难以维系、营收困难',      b: '商业模式单一，缺乏产品化', type: 'intra', rel: 'conf', label: '产品化缺失直接导致营收难' },
+
+      // ── 跨色系：合作关系 ────────────────────────────────
+      { a: '缺少数据化工具支持',     b: '缺乏统一诊疗标准',         type: 'inter', rel: 'coop', label: '共同制约现代化' },
+      { a: '缺乏教育体系与人才培养', b: '中兽医体系边缘化',         type: 'inter', rel: 'coop', label: '人才稀缺加速边缘化' },
+      { a: '缺乏教育体系与人才培养', b: '认知模糊、信心不足',       type: 'inter', rel: 'coop', label: '教育缺失导致社会认知弱' },
+      { a: '药材供给不足',           b: '难以维系、营收困难',        type: 'inter', rel: 'coop', label: '供给不稳压缩经济空间' },
+      { a: '药材供给不足',           b: '商业模式单一，缺乏产品化', type: 'inter', rel: 'coop', label: '原料瓶颈阻碍产品化' },
+
+      // ── 跨色系：对抗关系 ────────────────────────────────
+      { a: 'AI宠物工具多为西医逻辑', b: '中兽医体系边缘化',         type: 'inter', rel: 'conf', label: '技术强化西医打压中医' },
+      { a: '有骗子 / 信任危机',       b: '商业模式单一，缺乏产品化', type: 'inter', rel: 'conf', label: '信任崩塌阻碍商业拓展' },
+      { a: '有骗子 / 信任危机',       b: '难以维系、营收困难',        type: 'inter', rel: 'conf', label: '信任危机直压营收' },
+      { a: '缺乏统一诊疗标准',        b: '难以维系、营收困难',        type: 'inter', rel: 'conf', label: '无标准导致客户流失' },
+      { a: '信息传播渠道弱',          b: '商业模式单一，缺乏产品化', type: 'inter', rel: 'conf', label: '传播弱阻碍品牌建立' },
+      { a: '中兽医体系边缘化',        b: '难以维系、营收困难',        type: 'inter', rel: 'conf', label: '边缘化导致市场萎缩' },
+    ];
+
+    // 建立 name→mesh 快查表
+    const meshByName = {};
+    pointObjects.forEach(m => { meshByName[m.userData.name] = m; });
+
+    // 关系线专用 Group（与 connGroup 分开）
+    const relGroup = new THREE.Group();
+    relGroup.position.set(0.5, 0.5, 0.5);
+    scene.add(relGroup);
+
+    function clearRelLines() {
+      while (relGroup.children.length) {
+        const c = relGroup.children[0];
+        // 移除 CSS2DObject 上的标签
+        c.traverse(obj => {
+          if (obj.isCSS2DObject) obj.element.remove();
+        });
+        relGroup.remove(c);
+      }
+    }
+
+    // 同色系用不同深浅绿，跨色系用红
+    const INTRA_COOP_COLOR = 0x4caf50;   // 绿（合作）
+    const INTRA_CONF_COLOR = 0x8bc34a;   // 黄绿（对抗/拮抗）
+    const INTER_COOP_COLOR = 0xe53935;   // 红（跨色合作）
+    const INTER_CONF_COLOR = 0xf06292;   // 粉红（跨色对抗）
+
+    function buildRelLines(targetMesh) {
+      clearRelLines();
+      const name = targetMesh.userData.name;
+      RELATIONS.forEach(rel => {
+        if (rel.a !== name && rel.b !== name) return;
+        const mA = meshByName[rel.a];
+        const mB = meshByName[rel.b];
+        if (!mA || !mB) return;
+
+        const color = rel.type === 'intra'
+          ? (rel.rel === 'coop' ? INTRA_COOP_COLOR : INTRA_CONF_COLOR)
+          : (rel.rel === 'coop' ? INTER_COOP_COLOR : INTER_CONF_COLOR);
+
+        const start = mA.position.clone();
+        const end   = mB.position.clone();
+        const tubePath = new THREE.LineCurve3(start, end);
+        const tubeGeo  = new THREE.TubeGeometry(tubePath, 1, 0.0025, 5, false);
+        const tubeMat  = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6 });
+        const tube = new THREE.Mesh(tubeGeo, tubeMat);
+        relGroup.add(tube);
+
+        // 标签放在线段中点
+        const mid = start.clone().lerp(end, 0.5);
+        const labelDiv = document.createElement('div');
+        labelDiv.className = `rel-label ${rel.rel}`;
+        labelDiv.textContent = (rel.rel === 'coop' ? '⇌ ' : '✕ ') + rel.label;
+        const labelObj = new CSS2DObject(labelDiv);
+        labelObj.position.copy(mid);
+        relGroup.add(labelObj);
+      });
+    }
+
+
+    // ═══════════════════════════════════════════════════════
+    //  交互：Raycaster + 详情面板
+    // ═══════════════════════════════════════════════════════
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let hoveredMesh = null;
+    let selectedMesh = null;
+
+    const panel          = document.getElementById('detail-panel');
+    const dName          = document.getElementById('detail-name');
+    const dCatBadge      = document.getElementById('detail-cat-badge');
+    const dX             = document.getElementById('d-x');
+    const dY             = document.getElementById('d-y');
+    const dZ             = document.getElementById('d-z');
+    const dDirectCause   = document.getElementById('d-direct-cause');
+    const dIndirectCause = document.getElementById('d-indirect-cause');
+    const dDirectResult  = document.getElementById('d-direct-result');
+    const dIndirectResult= document.getElementById('d-indirect-result');
+    const dClose         = document.getElementById('detail-close');
+
+    dClose.addEventListener('click', () => { panel.style.display = 'none'; deselectAll(); });
+
+    // ─── 清除连接线
+    function clearConnLines() {
+      while (connGroup.children.length) connGroup.remove(connGroup.children[0]);
+    }
+
+    // ─── 重置所有子点为默认空心状态
+    function resetSubPoints() {
+      pointObjects.forEach(m => {
+        if (!m.userData.subMeshes) return;
+        m.userData.subMeshes.forEach(s => {
+          s.material.wireframe = true;
+          s.material.opacity   = 0.55;
+          s.visible = true;
+          if (s.userData.labelDiv) s.userData.labelDiv.style.display = 'none';
+        });
+      });
+    }
+
+    function deselectAll() {
+      selectedMesh = null;
+      clearConnLines();
+      clearRelLines();
+
+      pointObjects.forEach(m => {
+        m.material.color.setHex(m.userData.baseColor);
+        m.material.transparent = true;
+        m.material.opacity = 0.6;
+        m.scale.setScalar(1);
+        if (m.userData.labelObj) {
+          m.userData.labelObj.visible = true;
+        }
+        if (m.userData.labelDiv) {
+          m.userData.labelDiv.style.color      = '#333';
+          m.userData.labelDiv.style.fontSize   = '11px';
+          m.userData.labelDiv.style.fontWeight = '';
+        }
+      });
+
+      resetSubPoints();
+    }
+
+    function selectPoint(mesh) {
+      deselectAll();
+      selectedMesh = mesh;
+      buildRelLines(mesh);   // 点击后固定显示关系线
+      const d = mesh.userData;
+      const selectedCategory = d.category;
+
+      // ── 主点样式
+      pointObjects.forEach(m => {
+        const sameCategory = m.userData.category === selectedCategory;
+        const isSelected   = m === mesh;
+
+        if (isSelected) {
+          m.material.color.setHex(m.userData.baseColor);
+          m.material.opacity = 1.0;
+          m.scale.setScalar(1.6);
+          if (m.userData.labelObj) m.userData.labelObj.visible = true;
+          if (m.userData.labelDiv) {
+            m.userData.labelDiv.style.color      = '#111';
+            m.userData.labelDiv.style.fontSize   = '13px';
+            m.userData.labelDiv.style.fontWeight = '600';
+          }
+        } else if (sameCategory) {
+          m.material.color.setHex(m.userData.baseColor);
+          m.material.opacity = 0.45;
+          m.scale.setScalar(1);
+          if (m.userData.labelObj) m.userData.labelObj.visible = true;
+          if (m.userData.labelDiv) {
+            m.userData.labelDiv.style.color      = '#777';
+            m.userData.labelDiv.style.fontSize   = '11px';
+            m.userData.labelDiv.style.fontWeight = '';
+          }
+        } else {
+          m.material.color.setHex(0xcccccc);
+          m.material.opacity = 0.25;
+          m.scale.setScalar(1);
+          if (m.userData.labelObj) m.userData.labelObj.visible = false;
+        }
+
+        // 非选中点的子点全部隐藏
+        if (m !== mesh && m.userData.subMeshes) {
+          m.userData.subMeshes.forEach(s => { s.visible = false; });
+        }
+      });
+
+      // ── 跨色系红线连接的点：恢复原色 + 显示标签
+      RELATIONS.forEach(rel => {
+        if (rel.type !== 'inter') return;
+        let otherName = null;
+        if (rel.a === d.name) otherName = rel.b;
+        else if (rel.b === d.name) otherName = rel.a;
+        if (!otherName) return;
+        const om = meshByName[otherName];
+        if (!om) return;
+        om.material.color.setHex(om.userData.baseColor);
+        om.material.opacity = 0.85;
+        if (om.userData.labelObj) om.userData.labelObj.visible = true;
+        if (om.userData.labelDiv) {
+          om.userData.labelDiv.style.color      = CAT_CSS[om.userData.category] ?? '#333';
+          om.userData.labelDiv.style.fontSize   = '11px';
+          om.userData.labelDiv.style.fontWeight = '600';
+        }
+      });
+
+      // ── 选中点的子点：实心 + 显示标签 + 连接线
+      if (d.subMeshes) {
+        d.subMeshes.forEach(s => {
+          // 切换为实心
+          s.material.wireframe = false;
+          s.material.opacity   = 0.82;
+          s.visible = true;
+
+          // 显示关键字标签，颜色用该分类的 CSS 颜色
+          if (s.userData.labelDiv) {
+            s.userData.labelDiv.style.display = '';
+            s.userData.labelDiv.style.color = CAT_CSS[d.category] ?? '#555';
+          }
+
+          // 连接线：主点 → 子点（用 TubeGeometry 实现可见粗细）
+          const start = mesh.position.clone();
+          const end   = s.position.clone();
+          const tubePath = new THREE.LineCurve3(start, end);
+          const tubeGeo  = new THREE.TubeGeometry(tubePath, 1, 0.003, 5, false);
+          const tubeMat  = new THREE.MeshBasicMaterial({
+            color: d.baseColor,
+            transparent: true,
+            opacity: 0.45,
+          });
+          connGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+        });
+      }
+
+      // ── 详情面板
+      dName.textContent            = d.name          ?? '未命名';
+      dCatBadge.textContent        = d.category      ?? '';
+      dCatBadge.style.background   = CAT_CSS[d.category] ?? '#888';
+      dX.textContent               = d.x != null ? d.x.toFixed(2) : '—';
+      dY.textContent               = d.y != null ? d.y.toFixed(2) : '—';
+      dZ.textContent               = d.z != null ? d.z.toFixed(2) : '—';
+      dDirectCause.textContent     = d.directCause    ?? '—';
+      dIndirectCause.textContent   = d.indirectCause  ?? '—';
+      dDirectResult.textContent    = d.directResult   ?? '—';
+      dIndirectResult.textContent  = d.indirectResult ?? '—';
+      panel.style.display = 'block';
+    }
+
+    window.addEventListener('mousemove', e => {
+      mouse.x =  (e.clientX / window.innerWidth)  * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    });
+
+    let mouseDownPos = { x: 0, y: 0 };
+    cvs.addEventListener('mousedown', e => { mouseDownPos = { x: e.clientX, y: e.clientY }; });
+    cvs.addEventListener('click', e => {
+      const dx = e.clientX - mouseDownPos.x;
+      const dy = e.clientY - mouseDownPos.y;
+      if (Math.sqrt(dx*dx + dy*dy) > 4) return;
+
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(pointObjects);
+      if (hits.length > 0) {
+        selectPoint(hits[0].object);
+      } else {
+        deselectAll();
+        panel.style.display = 'none';
+      }
+    });
+
+    // ═══════════════════════════════════════════════════════
+    //  响应窗口大小
+    // ═══════════════════════════════════════════════════════
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      labelRenderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ═══════════════════════════════════════════════════════
+    //  渲染循环
+    // ═══════════════════════════════════════════════════════
+    function animate() {
+      requestAnimationFrame(animate);
+
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(pointObjects);
+      if (hits.length > 0) {
+        const hit = hits[0].object;
+        if (hoveredMesh !== hit) {
+          hoveredMesh = hit;
+          if (!cvs.classList.contains('grabbing')) cvs.classList.add('pointer');
+          // 悬停触发关系线（未选中状态下）
+          if (!selectedMesh) buildRelLines(hit);
+        }
+      } else {
+        if (hoveredMesh) {
+          hoveredMesh = null;
+          cvs.classList.remove('pointer');
+          // 离开且无选中点时清除关系线
+          if (!selectedMesh) clearRelLines();
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+      labelRenderer.render(scene, camera);
+    }
+    animate();
+
+    window._tcvm = { addPoint, deselectAll, DATA, CAT_HEX, CAT_CSS };
+  </script>
+</body>
+</html>
